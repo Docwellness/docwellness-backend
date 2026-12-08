@@ -26,13 +26,21 @@ afterAll(async () => {
   await disconnectTestDb();
 });
 
+// The seeded plan runs from 7 days ago to 20 days ahead, so it always
+// straddles today: the timeline's from/to windows (up to -30/+30 days) always
+// contain the days seeded relative to today, whatever date the suite runs on.
+// Dates use UTC arithmetic so month and year boundaries need no special case.
+const now = new Date();
+const todayUtc = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
+const daysFromToday = (n) => new Date(todayUtc + n * 24 * 60 * 60 * 1000);
+
 async function seedPatientWithGoal(dietician) {
   const patient = await createPatient({
     healthProfile: { bmi: 22, weightIndex: 0, weight: 74, targetWeight: '64' },
   });
   const { DietPlan } = require('../models');
-  const startDate = new Date('2026-07-01T00:00:00.000Z');
-  const endDate = new Date('2026-07-28T00:00:00.000Z');
+  const startDate = daysFromToday(-7);
+  const endDate = daysFromToday(20);
   const plan = await DietPlan.create({
     patientId: patient._id,
     dieticianId: dietician._id,
@@ -91,7 +99,7 @@ describe('GET /api/patient/timeline', () => {
     registerTestToken('patient-token', patient._id);
 
     const { MealLog } = require('../models');
-    const date = new Date('2026-07-05T00:00:00.000Z');
+    const date = daysFromToday(-1);
     await MealLog.create({
       patientId: patient._id,
       date,
@@ -103,7 +111,7 @@ describe('GET /api/patient/timeline', () => {
       .set('Authorization', 'Bearer patient-token');
 
     const daily = res.body.data.milestones.find(
-      (m) => m.type === 'daily' && m.date.startsWith('2026-07-05')
+      (m) => m.type === 'daily' && m.date.startsWith(date.toISOString().slice(0, 10))
     );
     const breakfastTask = daily.tasks.find((t) => t.title === 'Breakfast');
     expect(breakfastTask.linked).toBe(true);
@@ -111,8 +119,35 @@ describe('GET /api/patient/timeline', () => {
     expect(breakfastTask.loggedNote).toBe('320 kcal');
 
     const supplementsTask = daily.tasks.find((t) => t.title === 'Supplements');
-    expect(supplementsTask.linked).toBe(false);
+    expect(supplementsTask.linked).toBe(true);
     expect(supplementsTask.done).toBe(false);
+  });
+
+  test('marks Supplements done from a real SupplementLog entry', async () => {
+    const dietician = await createDietician();
+    const { patient } = await seedPatientWithGoal(dietician);
+    registerTestToken('patient-token', patient._id);
+
+    const { SupplementLog } = require('../models');
+    const date = daysFromToday(-1).toISOString().slice(0, 10);
+    await SupplementLog.create({
+      patientId: patient._id,
+      date,
+      supplementId: 'vitamin-d',
+      servingTime: 'Breakfast',
+    });
+
+    const res = await request(app)
+      .get('/api/patient/timeline?from=-30&to=30')
+      .set('Authorization', 'Bearer patient-token');
+
+    const daily = res.body.data.milestones.find(
+      (m) => m.type === 'daily' && m.date.startsWith(date)
+    );
+    const supplementsTask = daily.tasks.find((t) => t.title === 'Supplements');
+    expect(supplementsTask.done).toBe(true);
+    expect(supplementsTask.linked).toBe(true);
+    expect(supplementsTask.loggedNote).toBe('1 logged');
   });
 
   test('Water Intake task carries a progress fraction from real WaterLog data', async () => {
@@ -121,9 +156,10 @@ describe('GET /api/patient/timeline', () => {
     registerTestToken('patient-token', patient._id);
 
     const { WaterLog } = require('../models');
+    const date = daysFromToday(-1).toISOString().slice(0, 10);
     await WaterLog.create({
       patientId: patient._id,
-      date: '2026-07-05',
+      date,
       goal: 2500,
       totalAmount: 1250,
       entries: [{ amount: 1250, time: '10:00' }],
@@ -134,7 +170,7 @@ describe('GET /api/patient/timeline', () => {
       .set('Authorization', 'Bearer patient-token');
 
     const daily = res.body.data.milestones.find(
-      (m) => m.type === 'daily' && m.date.startsWith('2026-07-05')
+      (m) => m.type === 'daily' && m.date.startsWith(date)
     );
     const waterTask = daily.tasks.find((t) => t.title === 'Water Intake');
     expect(waterTask.linked).toBe(true);
@@ -149,9 +185,10 @@ describe('GET /api/patient/timeline', () => {
     registerTestToken('patient-token', patient._id);
 
     const { WaterLog } = require('../models');
+    const date = daysFromToday(-1).toISOString().slice(0, 10);
     await WaterLog.create({
       patientId: patient._id,
-      date: '2026-07-05',
+      date,
       goal: 2500,
       totalAmount: 2600,
       entries: [{ amount: 2600, time: '18:00' }],
@@ -162,7 +199,7 @@ describe('GET /api/patient/timeline', () => {
       .set('Authorization', 'Bearer patient-token');
 
     const daily = res.body.data.milestones.find(
-      (m) => m.type === 'daily' && m.date.startsWith('2026-07-05')
+      (m) => m.type === 'daily' && m.date.startsWith(date)
     );
     const waterTask = daily.tasks.find((t) => t.title === 'Water Intake');
     expect(waterTask.done).toBe(true);
