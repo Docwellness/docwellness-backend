@@ -1,9 +1,10 @@
 /**
  * Builds the patient's self-service data export (portability / right of access).
  *
- * Scope is the deletion module's: for every key in CATEGORY_KEYS the records
- * are resolved through the same per-category filters (`specsForCategory`), so
- * "what is exported" and "what is erased" cannot drift apart. The user block
+ * Scope is the deletion module's, minus EXPORT_EXCLUDED_KEYS: for every other
+ * key in CATEGORY_KEYS the records are resolved through the same per-category
+ * filters (`specsForCategory`), so "what is exported" and "what is erased"
+ * cannot drift apart. The user block
  * is an explicit allowlist, so a field added to User later is excluded by
  * default. Built in memory per request; nothing here logs or stores contents.
  */
@@ -11,6 +12,11 @@
 const { CATEGORY_KEYS, specsForCategory } = require('./patientDataDeletion');
 
 const EXPORT_VERSION = 1;
+// Deleted with the patient but not exported: AI-drafted consultation notes are
+// unreviewed drafts and the consent and session rows are audit data, so they
+// are not the patient's own record. Deletion keeps using the shared list.
+const EXPORT_EXCLUDED_KEYS = ['consultationRecord'];
+const EXPORT_KEYS = CATEGORY_KEYS.filter((key) => !EXPORT_EXCLUDED_KEYS.includes(key));
 // Per-collection cap so one account cannot exhaust memory (chat and logs).
 const MAX_RECORDS_PER_COLLECTION = 20000;
 
@@ -38,7 +44,7 @@ async function buildPatientExport(user, { maxRecords = MAX_RECORDS_PER_COLLECTIO
   const counts = {};
   let truncated = false;
 
-  for (const key of CATEGORY_KEYS) {
+  for (const key of EXPORT_KEYS) {
     const collections = {};
     let total = 0;
     let categoryTruncated = false;
@@ -70,4 +76,4 @@ async function buildPatientExport(user, { maxRecords = MAX_RECORDS_PER_COLLECTIO
   };
 }
 
-module.exports = { buildPatientExport, MAX_RECORDS_PER_COLLECTION, EXPORT_VERSION };
+module.exports = { buildPatientExport, EXPORT_KEYS, MAX_RECORDS_PER_COLLECTION, EXPORT_VERSION };

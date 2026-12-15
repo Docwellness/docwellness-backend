@@ -1059,4 +1059,73 @@ router.post('/milestones', dieticianOnlyMiddleware, timelineController.createMil
  */
 router.put('/milestones/:id', dieticianOnlyMiddleware, timelineController.updateMilestone);
 
+// ==========================================
+// Video Consultation Routes
+// ==========================================
+const consultationController = require('../controllers/dietician/consultationController');
+
+/**
+ * @route   POST /api/dietician/patients/:patientId/consultations
+ * @desc    Start (or reuse) a video consultation session for an assigned patient
+ */
+router.post(
+  '/patients/:patientId/consultations',
+  dieticianOnlyMiddleware,
+  consultationController.startConsultation
+);
+
+/**
+ * @route   POST /api/dietician/consultations/:id/join
+ * @desc    Connection details for the dietician's own session
+ */
+router.post(
+  '/consultations/:id/join',
+  dieticianOnlyMiddleware,
+  messageLimiter,
+  consultationController.joinConsultation
+);
+
+/**
+ * @route   POST /api/dietician/consultations/:id/end
+ */
+router.post('/consultations/:id/end', dieticianOnlyMiddleware, consultationController.endConsultation);
+
+const consultationRecordController = require('../controllers/dietician/consultationRecordController');
+
+/**
+ * @route   GET /api/dietician/patients/:patientId/consultation-records
+ * @desc    AI-drafted consultation notes for an assigned patient (no field values)
+ */
+router.get(
+  '/patients/:patientId/consultation-records',
+  dieticianOnlyMiddleware,
+  consultationRecordController.listRecords
+);
+
+/**
+ * @route   GET /api/dietician/consultation-records/:id
+ * @desc    One drafted record with fields, statuses, source and confidence
+ */
+router.get('/consultation-records/:id', dieticianOnlyMiddleware, consultationRecordController.getRecord);
+
+/**
+ * @route   POST /api/dietician/consultation-records/:id/review
+ * @desc    Mark the record reviewed
+ */
+router.post(
+  '/consultation-records/:id/review',
+  dieticianOnlyMiddleware,
+  consultationRecordController.reviewRecord
+);
+
+/**
+ * @route   POST /api/dietician/consultation-records/:id/discard
+ * @desc    Delete the record's field values, keeping a tombstone
+ */
+router.post(
+  '/consultation-records/:id/discard',
+  dieticianOnlyMiddleware,
+  consultationRecordController.discardRecord
+);
+
 module.exports = router;

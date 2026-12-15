@@ -199,6 +199,8 @@ const connectDB = async () => {
   wireCommandMetrics(conn.connection);
   await dropStaleUsernameIndex(conn.connection);
   syncIndexesOnBoot();
+  // Detached and best-effort; the check itself never throws.
+  mongoose.models.ConsultationRecord?.warnIfStaleSessionIdIndex();
   return conn.connection;
 };
 

@@ -8,12 +8,13 @@ let factories;
 let models;
 let buildPatientExport;
 let CATEGORY_KEYS;
+let EXPORT_KEYS;
 
 beforeAll(async () => {
   await connectTestDb();
   factories = require('./helpers/factories');
   models = require('../models');
-  ({ buildPatientExport } = require('../utils/patientDataExport'));
+  ({ buildPatientExport, EXPORT_KEYS } = require('../utils/patientDataExport'));
   ({ CATEGORY_KEYS } = require('../utils/patientDataDeletion'));
 });
 
@@ -27,9 +28,25 @@ afterAll(async () => {
 
 const waterLog = (patient, date) => models.WaterLog.create({ patientId: patient._id, date });
 // One row in every deletion category for `patient`: the shared seed plus the
-// four categories it leaves out.
+// five categories it leaves out.
 async function seedEveryCategory(patient, dietician) {
   await seedPatientData(patient, dietician);
+  const session = await models.ConsultationSession.create({
+    patientId: patient._id,
+    dieticianId: dietician._id,
+  });
+  await models.ConsultationConsent.create({
+    sessionId: session._id,
+    patientId: patient._id,
+    aiConsent: true,
+    textVersion: 'v1-draft',
+  });
+  await models.ConsultationRecord.create({
+    sessionId: session._id,
+    consultSessionId: `consult-${patient._id}`,
+    patientId: patient._id,
+    dieticianId: dietician._id,
+  });
   await models.ExercisePlan.create({ patientId: patient._id, dieticianId: dietician._id });
   await models.NeedAttentionLog.create({
     dieticianId: dietician._id,
@@ -44,13 +61,13 @@ async function seedEveryCategory(patient, dietician) {
 const water = (document) => document.categories.waterLog.collections.waterlogs;
 
 describe('buildPatientExport', () => {
-  test('every deletion category is present, empty ones with count 0', async () => {
+  test('every exported category is present, empty ones with count 0', async () => {
     const patient = await factories.createPatient();
 
     const { document, counts } = await buildPatientExport(patient);
 
-    expect(Object.keys(document.categories).sort()).toEqual([...CATEGORY_KEYS].sort());
-    for (const key of CATEGORY_KEYS) {
+    expect(Object.keys(document.categories).sort()).toEqual([...EXPORT_KEYS].sort());
+    for (const key of EXPORT_KEYS) {
       expect(document.categories[key].count).toBe(0);
       expect(counts[key]).toBe(0);
       expect(document.categories[key].truncated).toBe(false);
@@ -84,17 +101,35 @@ describe('buildPatientExport', () => {
 
     const baseline = (await buildPatientExport(patientA)).counts;
     // The comparison below only means something if every category had a row.
-    for (const key of CATEGORY_KEYS) {
+    for (const key of EXPORT_KEYS) {
       expect(baseline[key]).toBeGreaterThan(0);
     }
 
     await seedEveryCategory(patientB, dietician);
     const { document, counts } = await buildPatientExport(patientA);
 
-    for (const key of CATEGORY_KEYS) {
+    for (const key of EXPORT_KEYS) {
       expect({ key, count: counts[key] }).toEqual({ key, count: baseline[key] });
     }
     expect(JSON.stringify(document)).not.toContain(String(patientB._id));
+  });
+
+  test('the consultation notes, consent rows and sessions are deleted but not exported', async () => {
+    const dietician = await factories.createDietician();
+    const patient = await factories.createPatient();
+    await seedEveryCategory(patient, dietician);
+
+    const { document, counts } = await buildPatientExport(patient);
+
+    expect(CATEGORY_KEYS).toContain('consultationRecord');
+    expect(EXPORT_KEYS).not.toContain('consultationRecord');
+    expect(document.categories.consultationRecord).toBeUndefined();
+    expect(counts.consultationRecord).toBeUndefined();
+    const text = JSON.stringify(document);
+    for (const coll of ['consultationrecords', 'consultationconsents', 'consultationsessions']) {
+      expect(text).not.toContain(coll);
+    }
+    expect(text).not.toContain(`consult-${patient._id}`);
   });
 
   test('covers a category resolved through child ids (goal tree)', async () => {

@@ -703,4 +703,19 @@ router.get('/notifications/unread-count', patientOnly, notificationController.ge
 router.put('/notifications/read-all', patientOnly, notificationController.markAllAsRead);
 router.put('/notifications/:id/read', patientOnly, notificationController.markAsRead);
 
+// ==========================================
+// Video Consultation Routes
+// ==========================================
+const consultationController = require('../controllers/patient/consultationController');
+
+router.get('/consultations/current', patientOnly, consultationController.getCurrentConsultation);
+router.get('/consultations/ai-consent-text', patientOnly, consultationController.getAiConsentText);
+router.post('/consultations/:id/join', patientOnly, messageLimiter, consultationController.joinConsultation);
+router.post(
+  '/consultations/:id/consent/withdraw',
+  patientOnly,
+  messageLimiter,
+  consultationController.withdrawAiConsent
+);
+
 module.exports = router;

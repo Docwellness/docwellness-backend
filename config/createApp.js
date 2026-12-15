@@ -6,6 +6,9 @@ const path = require('path');
 const Sentry = require('@sentry/node');
 const config = require('./environment');
 const { errorHandler, requestLogger, requestMetrics, sanitizeInput } = require('../middlewares');
+const {
+  receiveConsultationRecord,
+} = require('../controllers/internal/consultationRecordsController');
 
 // v1 Chat Module
 const { chatRoutes } = require('../chat');
@@ -77,6 +80,16 @@ function createApp() {
       },
       credentials: false,
     })
+  );
+
+  // Consult service records webhook. Must stay ABOVE express.json(): its
+  // signature is computed over the raw request bytes, which the JSON parser
+  // would consume and re-serialise. It authenticates with its own HMAC
+  // signature (utils/consultSignature.js), not a user JWT or the cron secret.
+  app.post(
+    '/api/internal/consultation-records',
+    express.raw({ type: 'application/json', limit: '256kb' }),
+    receiveConsultationRecord
   );
 
   // Body parser

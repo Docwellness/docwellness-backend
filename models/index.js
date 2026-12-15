@@ -38,6 +38,9 @@ const MealSlotPlan = require('./MealSlotPlan');
 const PlanItem = require('./PlanItem');
 const SupplementItem = require('./SupplementItem');
 const GroceryChecklist = require('./GroceryChecklist');
+const ConsultationSession = require('./ConsultationSession');
+const ConsultationConsent = require('./ConsultationConsent');
+const ConsultationRecord = require('./ConsultationRecord');
 
 module.exports = {
   User,
@@ -80,4 +83,7 @@ module.exports = {
   PlanItem,
   SupplementItem,
   GroceryChecklist,
+  ConsultationSession,
+  ConsultationConsent,
+  ConsultationRecord,
 };

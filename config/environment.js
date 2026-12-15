@@ -126,6 +126,17 @@ module.exports = {
   // dev, a VPS crontab entry on prod - see routes/internal.js) instead of
   // normal user JWT auth, since these aren't called by an authenticated user.
   cronSecret: process.env.CRON_SECRET,
+  // Video consultation service (external consult stack) - see
+  // utils/consultClient.js and the openspec change video-consultation-ai-notetaker.
+  // aiEnabled is the legal gate for AI note-taking: false unless the env var is
+  // exactly the string "true"; while false every join is issued with
+  // ai_consent false and the video call still works.
+  consult: {
+    apiUrl: process.env.CONSULT_API_URL,
+    apiSecret: process.env.CONSULT_API_SECRET,
+    webhookSecret: process.env.CONSULT_RECORDS_WEBHOOK_SECRET,
+    aiEnabled: process.env.CONSULT_AI_ENABLED === 'true',
+  },
   // Optional, per AI_EXECUTION_PLAN.md Phase 5 (P5-06/P5-07/P5-09) - unset
   // by default so dev/this-sandbox keeps working with zero Redis dependency.
   // See utils/redisClient.js: every caller goes through a wrapper that

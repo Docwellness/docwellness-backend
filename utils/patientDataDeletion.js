@@ -48,6 +48,9 @@ const {
   PlanItem,
   SupplementItem,
   GroceryChecklist,
+  ConsultationSession,
+  ConsultationConsent,
+  ConsultationRecord,
 } = require('../models');
 
 // The patient-uploaded "before / after journey photos" feature was replaced by
@@ -91,6 +94,7 @@ const PATIENT_DATA_CATEGORIES = [
   { key: 'nudge', label: 'Nudges sent to the patient' },
   { key: 'needAttentionLog', label: 'Need-attention flags' },
   { key: 'review', label: "Patient's review of the dietician" },
+  { key: 'consultationRecord', label: 'Video consultation notes and sessions' },
 ];
 
 const CATEGORY_KEYS = PATIENT_DATA_CATEGORIES.map((c) => c.key);
@@ -237,6 +241,20 @@ async function specsForCategory(key, ids) {
       { coll: 'milestones', Model: Milestone, filter: { goalId: { $in: goalIds } } },
       { coll: 'checkins', Model: CheckIn, filter: { patientId: { $in: ids } } },
       { coll: 'goals', Model: Goal, filter: { patientId: { $in: ids } } },
+    ];
+  }
+
+  // Video consultation sessions, the patient's AI-consent audit rows and the
+  // AI-drafted notes: one category, three collections. Sessions go first: the
+  // consult webhook checks the session still exists after it writes a record
+  // and removes the record if not, so the session must be gone before the
+  // records are deleted.
+  if (key === 'consultationRecord') {
+    const byPatient = { patientId: { $in: ids } };
+    return [
+      { coll: 'consultationsessions', Model: ConsultationSession, filter: byPatient },
+      { coll: 'consultationconsents', Model: ConsultationConsent, filter: byPatient },
+      { coll: 'consultationrecords', Model: ConsultationRecord, filter: byPatient },
     ];
   }
 
