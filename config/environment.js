@@ -137,6 +137,12 @@ module.exports = {
     webhookSecret: process.env.CONSULT_RECORDS_WEBHOOK_SECRET,
     aiEnabled: process.env.CONSULT_AI_ENABLED === 'true',
   },
+  // Appointments (utils/appointmentRules.js): the clinic's WhatsApp number,
+  // used for the day-of connect link when the dietician has none saved.
+  // Defaults to the number already shipped in the patient app's contact sheet.
+  appointments: {
+    clinicWhatsappNumber: process.env.CLINIC_WHATSAPP_NUMBER || '4915737226286',
+  },
   // Optional, per AI_EXECUTION_PLAN.md Phase 5 (P5-06/P5-07/P5-09) - unset
   // by default so dev/this-sandbox keeps working with zero Redis dependency.
   // See utils/redisClient.js: every caller goes through a wrapper that

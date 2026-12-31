@@ -194,6 +194,19 @@ describe('POST /api/internal/consultation-records authentication', () => {
     expect(await ConsultationRecord.countDocuments()).toBe(0);
   });
 
+  test('401s an unsigned delivery when no consult secret is configured (parked video code stays inert)', async () => {
+    config.consult = { ...originalConsult, webhookSecret: undefined };
+    const ctx = await setup();
+
+    const res = await request(app)
+      .post(PATH)
+      .set('Content-Type', 'application/json')
+      .send(JSON.stringify(payloadFor(ctx)));
+
+    expect(res.status).toBe(401);
+    expect(await ConsultationRecord.countDocuments()).toBe(0);
+  });
+
   test('422s a signed body that is not JSON', async () => {
     const res = await deliver('not json at all');
 

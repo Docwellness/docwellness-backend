@@ -47,6 +47,11 @@ async function seedEveryCategory(patient, dietician) {
     patientId: patient._id,
     dieticianId: dietician._id,
   });
+  await models.Appointment.create({
+    patientId: patient._id,
+    dieticianId: dietician._id,
+    startsAt: new Date('2026-06-02T04:30:00Z'),
+  });
   await models.ExercisePlan.create({ patientId: patient._id, dieticianId: dietician._id });
   await models.NeedAttentionLog.create({
     dieticianId: dietician._id,
@@ -130,6 +135,22 @@ describe('buildPatientExport', () => {
       expect(text).not.toContain(coll);
     }
     expect(text).not.toContain(`consult-${patient._id}`);
+  });
+
+  test('includes the patient appointments (date, time, status, dietician) and not another patient\'s', async () => {
+    const dietician = await factories.createDietician();
+    const patient = await factories.createPatient();
+    const other = await factories.createPatient();
+    const startsAt = new Date('2026-06-02T04:30:00Z');
+    await models.Appointment.create({ patientId: patient._id, dieticianId: dietician._id, startsAt });
+    await models.Appointment.create({ patientId: other._id, dieticianId: dietician._id, startsAt });
+
+    const { document, counts } = await buildPatientExport(patient);
+
+    const [appointment] = document.categories.appointment.collections.appointments;
+    expect(counts.appointment).toBe(1);
+    expect(appointment).toMatchObject({ status: 'requested', startsAt, dieticianId: dietician._id });
+    expect(String(appointment.patientId)).toBe(String(patient._id));
   });
 
   test('covers a category resolved through child ids (goal tree)', async () => {

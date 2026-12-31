@@ -33,6 +33,7 @@ const notificationSchema = new mongoose.Schema(
         'water_reminder',
         'subscription_pause',
         'diet_plan_nudge',
+        'appointment',
       ],
       default: 'system',
     },

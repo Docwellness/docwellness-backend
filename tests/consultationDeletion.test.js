@@ -1,3 +1,4 @@
+const mongoose = require('mongoose');
 const { connectTestDb, disconnectTestDb, clearTestDb } = require('./helpers/testDb');
 
 jest.mock('../utils/supabaseAuth');
@@ -11,6 +12,7 @@ beforeAll(async () => {
   ({ createPatient, createDietician } = require('./helpers/factories'));
   models = require('../models');
   deletion = require('../utils/patientDataDeletion');
+  await models.Appointment.init();
 });
 
 afterEach(async () => {
@@ -143,5 +145,83 @@ describe('consultationRecord deletion category', () => {
 
     expect(preview.consultationrecords).toBe(1);
     expect(await counts(patient)).toEqual({ sessions: 1, consents: 1, records: 1 });
+  });
+});
+
+describe('appointment deletion category', () => {
+  const STARTS_AT = new Date('2026-06-02T04:30:00Z');
+  const appointmentCount = (patient) => models.Appointment.countDocuments({ patientId: patient._id });
+
+  // One appointment per patient, with the real slotKey so freeing the slot is observable.
+  async function seedAppointments() {
+    const dietician = await createDietician();
+    const patient = await createPatient();
+    const bystander = await createPatient();
+    await models.Appointment.create({
+      patientId: patient._id,
+      dieticianId: dietician._id,
+      startsAt: STARTS_AT,
+      slotKey: models.Appointment.slotKeyFor(dietician._id, STARTS_AT),
+    });
+    await models.Appointment.create({
+      patientId: bystander._id,
+      dieticianId: dietician._id,
+      startsAt: new Date('2026-06-02T05:00:00Z'),
+      slotKey: models.Appointment.slotKeyFor(dietician._id, '2026-06-02T05:00:00Z'),
+    });
+    return { dietician, patient, bystander };
+  }
+
+  test('is a listed, non-account-only category labelled Appointments', () => {
+    expect(deletion.CATEGORY_KEYS).toContain('appointment');
+    expect(deletion.ACCOUNT_ONLY_KEYS).not.toContain('appointment');
+    expect(deletion.PATIENT_DATA_CATEGORIES.find((c) => c.key === 'appointment').label).toBe('Appointments');
+  });
+
+  test('full erase removes the patient appointments, frees the slot and leaves others alone', async () => {
+    const { dietician, patient, bystander } = await seedAppointments();
+
+    const result = await deletion.erasePatientCompletely(patient, { deleteSupabase: false });
+
+    expect(result.appointments).toBe(1);
+    expect(await appointmentCount(patient)).toBe(0);
+    expect(await appointmentCount(bystander)).toBe(1);
+    const next = await createPatient();
+    await expect(
+      models.Appointment.create({
+        patientId: next._id,
+        dieticianId: dietician._id,
+        startsAt: STARTS_AT,
+        slotKey: models.Appointment.slotKeyFor(dietician._id, STARTS_AT),
+      })
+    ).resolves.toBeDefined();
+  });
+
+  test('selective delete of only appointment leaves other data and account status untouched', async () => {
+    const { patient } = await seedAppointments();
+    await models.MealLog.create({ patientId: patient._id, date: new Date(), dayKey: '2026-09-01', meals: [] });
+    await models.User.updateOne(
+      { _id: patient._id },
+      { $set: { 'status.patientConsented': true, 'status.firstConsultationId': new mongoose.Types.ObjectId() } }
+    );
+    const before = (await models.User.findById(patient._id).lean()).status;
+
+    const deleted = await deletion.deletePatientData([patient._id], ['appointment'], { execute: true });
+
+    expect(deleted).toEqual({ appointments: 1 });
+    expect(await appointmentCount(patient)).toBe(0);
+    expect(await models.MealLog.countDocuments({ patientId: patient._id })).toBe(1);
+    expect((await models.User.findById(patient._id).lean()).status).toEqual(before);
+  });
+
+  test('dry run counts the appointment and deletes nothing', async () => {
+    const { patient } = await seedAppointments();
+
+    const preview = await deletion.deletePatientData([patient._id], ['appointment']);
+    const totals = await deletion.countPatientData([patient._id], ['appointment']);
+
+    expect(preview).toEqual({ appointments: 1 });
+    expect(totals).toEqual({ appointments: 1 });
+    expect(await appointmentCount(patient)).toBe(1);
   });
 });

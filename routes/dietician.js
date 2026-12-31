@@ -1128,4 +1128,13 @@ router.post(
   consultationRecordController.discardRecord
 );
 
+// ==========================================
+// Appointment Routes
+// ==========================================
+const appointmentController = require('../controllers/dietician/appointmentController');
+
+router.get('/appointments', dieticianOnlyMiddleware, appointmentController.listAppointments);
+router.post('/appointments/:id/confirm', dieticianOnlyMiddleware, appointmentController.confirmAppointment);
+router.post('/appointments/:id/cancel', dieticianOnlyMiddleware, appointmentController.cancelAppointment);
+
 module.exports = router;

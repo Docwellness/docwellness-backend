@@ -15,6 +15,7 @@ const { runGoalNudgeSweep } = require('../controllers/internal/goalNudgeControll
 const { runMealReminderSweep } = require('../controllers/internal/mealReminderController');
 const { runWaterReminderSweep } = require('../controllers/internal/waterReminderController');
 const { runRequestPlanNudgeSweep } = require('../controllers/internal/requestPlanNudgeController');
+const { runAppointmentReminderSweep } = require('../controllers/internal/appointmentReminderController');
 const { runPlacementSweep } = require('../utils/placementEngine');
 const { drainJobs, stats: jobQueueStats } = require('../utils/jobQueue');
 const requestMetrics = require('../utils/requestMetrics');
@@ -120,6 +121,24 @@ router.post('/cron/request-plan-nudges', requireCronSecret, async (req, res, nex
     next(error);
   }
 });
+
+/**
+ * @route   GET|POST /api/internal/cron/appointment-reminders
+ * @desc    Daily sweep (08:00 IST): remind the patient and the dietician of
+ *          each confirmed appointment happening today, once per appointment.
+ *          GET and POST both work so it can be driven by a Vercel Cron entry
+ *          (GET) or a VPS curl (POST).
+ */
+async function appointmentRemindersHandler(req, res, next) {
+  try {
+    const result = await runAppointmentReminderSweep();
+    res.status(200).json({ success: true, data: result });
+  } catch (error) {
+    next(error);
+  }
+}
+router.get('/cron/appointment-reminders', requireCronSecret, appointmentRemindersHandler);
+router.post('/cron/appointment-reminders', requireCronSecret, appointmentRemindersHandler);
 
 /**
  * @route   GET|POST /api/internal/cron/drain-jobs?max=25

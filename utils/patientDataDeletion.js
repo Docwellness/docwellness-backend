@@ -51,6 +51,7 @@ const {
   ConsultationSession,
   ConsultationConsent,
   ConsultationRecord,
+  Appointment,
 } = require('../models');
 
 // The patient-uploaded "before / after journey photos" feature was replaced by
@@ -95,6 +96,7 @@ const PATIENT_DATA_CATEGORIES = [
   { key: 'needAttentionLog', label: 'Need-attention flags' },
   { key: 'review', label: "Patient's review of the dietician" },
   { key: 'consultationRecord', label: 'Video consultation notes and sessions' },
+  { key: 'appointment', label: 'Appointments' },
 ];
 
 const CATEGORY_KEYS = PATIENT_DATA_CATEGORIES.map((c) => c.key);
@@ -163,6 +165,12 @@ const DIRECT_CATEGORIES = {
     filter: (ids) => ({ patientId: { $in: ids } }),
   },
   review: { coll: 'reviews', Model: Review, filter: (ids) => ({ patientId: { $in: ids } }) },
+  // Deleting the rows also frees their slots (the unique slotKey goes with them).
+  appointment: {
+    coll: 'appointments',
+    Model: Appointment,
+    filter: (ids) => ({ patientId: { $in: ids } }),
+  },
 };
 
 const idList = (docs) => docs.map((d) => d._id);

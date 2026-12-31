@@ -20,6 +20,10 @@ describe('vercel.json crons', () => {
     expect(crons.filter((c) => c.path.includes('drain-jobs'))).toEqual([]);
   });
 
+  it('does not schedule appointment-reminders (dev has no CRON_SECRET, the route would answer 401 daily)', () => {
+    expect(crons.filter((c) => c.path.includes('appointment-reminders'))).toEqual([]);
+  });
+
   // Not a length check: other branches (e.g. main) legitimately carry extra daily crons.
   it('keeps the known daily crons, each scheduled once', () => {
     const base = '/api/internal/cron';

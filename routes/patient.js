@@ -718,4 +718,14 @@ router.post(
   consultationController.withdrawAiConsent
 );
 
+// ==========================================
+// Appointment Routes
+// ==========================================
+const appointmentController = require('../controllers/patient/appointmentController');
+
+router.get('/appointments', patientOnly, appointmentController.listAppointments);
+router.get('/appointments/slots', patientOnly, appointmentController.getSlots);
+router.post('/appointments', patientOnly, messageLimiter, appointmentController.requestAppointment);
+router.post('/appointments/:id/cancel', patientOnly, messageLimiter, appointmentController.cancelAppointment);
+
 module.exports = router;
