@@ -216,3 +216,175 @@ describe('what a block does to booking', () => {
     expect(res.body.data.affectedAppointments).toBe(0);
   });
 });
+
+// 10:00, 11:00, 11:30 and 12:00 IST on Tuesday 2 June.
+const ELEVEN_THIRTY = '2026-06-02T06:00:00.000Z';
+const NOON = '2026-06-02T06:30:00.000Z';
+const ONE_PM = '2026-06-02T07:30:00.000Z';
+const storedBlocks = async () =>
+  (await AppointmentBlock.find().sort({ startsAt: 1 }).lean()).map((b) => [
+    b.startsAt.toISOString(),
+    b.endsAt.toISOString(),
+    b.note,
+  ]);
+
+describe('blocks that touch or overlap are joined', () => {
+  test('10-11 then 11-11:30 becomes one block from 10 to 11:30', async () => {
+    await setup();
+    await block(TEN, ELEVEN);
+
+    const res = await block(ELEVEN, ELEVEN_THIRTY);
+
+    expect(res.status).toBe(201);
+    expect(await storedBlocks()).toEqual([[TEN, ELEVEN_THIRTY, '']]);
+    expect(res.body.data).toMatchObject({ startsAt: TEN, endsAt: ELEVEN_THIRTY });
+    expect((await dieticianApi('get', '/appointments/blocks')).body.data).toHaveLength(1);
+  });
+
+  test('a block added before an existing one joins it too', async () => {
+    await setup();
+    await block(ELEVEN, ELEVEN_THIRTY);
+
+    await block(TEN, ELEVEN);
+
+    expect(await storedBlocks()).toEqual([[TEN, ELEVEN_THIRTY, '']]);
+  });
+
+  test('an overlapping block is absorbed and one that bridges two joins all three', async () => {
+    await setup();
+    await block(TEN, ELEVEN);
+    await block(ELEVEN_THIRTY, NOON);
+
+    await block('2026-06-02T05:00:00.000Z', '2026-06-02T06:15:00.000Z'); // 10:30 to 11:45 IST
+
+    expect(await storedBlocks()).toEqual([[TEN, NOON, '']]);
+  });
+
+  test('blocks with a gap between them stay separate', async () => {
+    await setup();
+    await block(TEN, ELEVEN);
+
+    await block(ELEVEN_THIRTY, NOON);
+
+    expect(await storedBlocks()).toEqual([
+      [TEN, ELEVEN, ''],
+      [ELEVEN_THIRTY, NOON, ''],
+    ]);
+  });
+
+  test('notes are kept, each once', async () => {
+    await setup();
+    await block(TEN, ELEVEN, { note: 'Lunch' });
+
+    await block(ELEVEN, ELEVEN_THIRTY, { note: 'Lunch' });
+    await block(ELEVEN_THIRTY, NOON, { note: 'Call' });
+    await block(NOON, ONE_PM);
+
+    expect(await storedBlocks()).toEqual([[TEN, ONE_PM, 'Lunch · Call']]);
+  });
+
+  test("another dietician's blocks are never joined", async () => {
+    const { dietician } = await setup();
+    const other = await createDietician();
+    await AppointmentBlock.create({ dieticianId: other._id, startsAt: new Date(TEN), endsAt: new Date(ELEVEN) });
+
+    await block(ELEVEN, ELEVEN_THIRTY);
+
+    expect(await AppointmentBlock.countDocuments({ dieticianId: other._id })).toBe(1);
+    expect(await AppointmentBlock.countDocuments({ dieticianId: dietician._id })).toBe(1);
+  });
+
+  test('the joined block closes every slot it covers', async () => {
+    await setup();
+    await block(TEN, ELEVEN);
+    await block(ELEVEN, ELEVEN_THIRTY);
+
+    const slots = await slotsOf();
+
+    expect(slotAt(slots, '2026-06-02T05:30:00.000Z')).toMatchObject({ blocked: true, available: false }); // 11:00
+    expect(slotAt(slots, ELEVEN_THIRTY)).toMatchObject({ blocked: false, available: true }); // 11:30
+  });
+});
+
+describe('PATCH /api/dietician/appointments/blocks/:id', () => {
+  const edit = (id, body, token) => dieticianApi('patch', `/appointments/blocks/${id}`, body, token);
+
+  test('changes the times and the note', async () => {
+    await setup();
+    const { body } = await block(TEN, ELEVEN, { note: 'Lunch' });
+
+    const res = await edit(body.data.id, { startsAt: TEN, endsAt: ELEVEN_THIRTY, note: 'Lunch and call' });
+
+    expect(res.status).toBe(200);
+    expect(res.body.data).toMatchObject({ id: body.data.id, startsAt: TEN, endsAt: ELEVEN_THIRTY, note: 'Lunch and call' });
+    expect(await storedBlocks()).toEqual([[TEN, ELEVEN_THIRTY, 'Lunch and call']]);
+  });
+
+  test('shrinking it frees the slots it no longer covers', async () => {
+    await setup();
+    const { body } = await block(TEN, ELEVEN_THIRTY);
+
+    await edit(body.data.id, { startsAt: TEN, endsAt: ELEVEN });
+
+    const slots = await slotsOf();
+    expect(slotAt(slots, '2026-06-02T05:30:00.000Z').available).toBe(true); // 11:00 is free again
+    expect(slotAt(slots, TEN).available).toBe(false);
+  });
+
+  test('stretching it over a neighbour joins them', async () => {
+    await setup();
+    const first = await block(TEN, ELEVEN);
+    await block(ELEVEN_THIRTY, NOON, { note: 'Call' });
+
+    const res = await edit(first.body.data.id, { startsAt: TEN, endsAt: ELEVEN_THIRTY, note: 'Lunch' });
+
+    expect(res.status).toBe(200);
+    expect(await storedBlocks()).toEqual([[TEN, NOON, 'Call · Lunch']]);
+  });
+
+  test('refuses the same bad times as creating', async () => {
+    await setup();
+    const { body } = await block(TEN, ELEVEN);
+
+    expect((await edit(body.data.id, { startsAt: ELEVEN, endsAt: TEN })).status).toBe(400);
+    expect((await edit(body.data.id, { startsAt: TEN })).status).toBe(400);
+    expect((await edit(body.data.id, { startsAt: TEN, endsAt: ELEVEN, note: 'x'.repeat(201) })).status).toBe(400);
+    expect(await storedBlocks()).toEqual([[TEN, ELEVEN, '']]);
+  });
+
+  test("another dietician's block answers 404 and is unchanged", async () => {
+    const { dietician } = await setup();
+    const other = await createDietician();
+    registerTestToken('other-token', other._id);
+    const mine = await AppointmentBlock.create({ dieticianId: dietician._id, startsAt: new Date(TEN), endsAt: new Date(ELEVEN) });
+
+    const res = await edit(mine._id, { startsAt: TEN, endsAt: ELEVEN_THIRTY }, 'other-token');
+
+    expect(res.status).toBe(404);
+    expect(await storedBlocks()).toEqual([[TEN, ELEVEN, '']]);
+  });
+
+  test('a block that is gone answers 404, and a malformed id is a 400', async () => {
+    await setup();
+
+    expect((await edit('aaaaaaaaaaaaaaaaaaaaaaaa', { startsAt: TEN, endsAt: ELEVEN })).status).toBe(404);
+    expect((await edit('nope', { startsAt: TEN, endsAt: ELEVEN })).status).toBe(400);
+  });
+
+  test('reports the booked appointments inside it without cancelling them', async () => {
+    const { dietician, patient } = await setup();
+    const { body } = await block('2026-06-02T08:00:00.000Z', '2026-06-02T08:30:00.000Z');
+    const booked = await Appointment.create({
+      patientId: patient._id,
+      dieticianId: dietician._id,
+      startsAt: new Date(TEN),
+      status: 'confirmed',
+      slotKey: Appointment.slotKeyFor(dietician._id, TEN),
+    });
+
+    const res = await edit(body.data.id, { startsAt: '2026-06-02T04:00:00.000Z', endsAt: '2026-06-02T06:00:00.000Z' });
+
+    expect(res.body.data.affectedAppointments).toBe(1);
+    expect((await Appointment.findById(booked._id)).status).toBe('confirmed');
+  });
+});

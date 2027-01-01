@@ -1136,6 +1136,7 @@ const appointmentController = require('../controllers/dietician/appointmentContr
 router.get('/appointments', dieticianOnlyMiddleware, appointmentController.listAppointments);
 router.get('/appointments/blocks', dieticianOnlyMiddleware, appointmentController.listBlocks);
 router.post('/appointments/blocks', dieticianOnlyMiddleware, appointmentController.createBlock);
+router.patch('/appointments/blocks/:id', dieticianOnlyMiddleware, appointmentController.updateBlock);
 router.delete('/appointments/blocks/:id', dieticianOnlyMiddleware, appointmentController.deleteBlock);
 router.post('/appointments/:id/confirm', dieticianOnlyMiddleware, appointmentController.confirmAppointment);
 router.post('/appointments/:id/cancel', dieticianOnlyMiddleware, appointmentController.cancelAppointment);
