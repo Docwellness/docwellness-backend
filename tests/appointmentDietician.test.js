@@ -99,6 +99,23 @@ describe('GET /api/dietician/appointments', () => {
     expect(res.body.data).toEqual([]);
   });
 
+  test("keeps today's confirmed appointment after it starts, but not a started requested one or an earlier day's", async () => {
+    const dietician = await setupDietician('dietician');
+    const [p1, p2, p3] = [
+      await assignedPatient(dietician, { profile: { fullName: 'Today Confirmed' } }),
+      await assignedPatient(dietician, { profile: { fullName: 'Today Requested' } }),
+      await assignedPatient(dietician, { profile: { fullName: 'Yesterday Confirmed' } }),
+    ];
+    // NOW is 05:30 IST on 1 June; 04:30Z on 31 May is 10:00 IST on 31 May is yesterday, 18:30Z is 00:00 IST today.
+    await appointmentFor(p1, dietician, '2026-05-31T19:00:00.000Z', { status: 'confirmed' });
+    await appointmentFor(p2, dietician, '2026-05-31T19:30:00.000Z');
+    await appointmentFor(p3, dietician, '2026-05-31T04:30:00.000Z', { status: 'confirmed' });
+
+    const res = await api('get', '/appointments');
+
+    expect(res.body.data.map((a) => [a.patient.fullName, a.status])).toEqual([['Today Confirmed', 'confirmed']]);
+  });
+
   test('leaves out appointments of a patient no longer assigned to this dietician', async () => {
     const dietician = await setupDietician('dietician');
     const newer = await createDietician();

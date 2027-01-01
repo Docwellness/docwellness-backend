@@ -49,18 +49,24 @@ async function respondWith(res, id, now) {
 }
 
 /**
- * @desc    Upcoming requested and confirmed appointments of assigned patients, soonest first.
+ * @desc    Upcoming requested and confirmed appointments of assigned patients,
+ *          soonest first, plus today's confirmed appointments that have already
+ *          started (the dietician app enables "Start First Consultation" only
+ *          on the appointment day, so today's row must stay until the day ends).
  * @route   GET /api/dietician/appointments
  * @access  Private (Dietician)
  */
 exports.listAppointments = asyncHandler(async (req, res) => {
   const now = rules.now();
+  const todayStart = rules.istMidnight(rules.istDayKey(now));
   const assignedPatientIds = await DietPlanRequest.distinct('patient', { dieticianId: req.user._id });
   const appointments = await Appointment.find({
     dieticianId: req.user._id,
     patientId: { $in: assignedPatientIds },
-    status: { $in: ACTIVE },
-    startsAt: { $gt: now },
+    $or: [
+      { status: { $in: ACTIVE }, startsAt: { $gt: now } },
+      { status: 'confirmed', startsAt: { $gte: todayStart, $lte: now } },
+    ],
   })
     .sort({ startsAt: 1 })
     .limit(LIST_LIMIT)
