@@ -108,6 +108,18 @@ function slotsForDate(dateYmd, now = new Date()) {
   return slots;
 }
 
+/**
+ * Whether a slot starting at `startsAt` overlaps any of the dietician's
+ * unavailability `blocks` (`{ startsAt, endsAt }`). The slot runs for the
+ * clinic slot length, and only a real overlap counts: a block that ends exactly
+ * when the slot starts, or starts exactly when it ends, leaves it free.
+ */
+function overlapsBlock(startsAt, blocks, slotMin = getRules().slotMin) {
+  const start = new Date(startsAt).getTime();
+  const end = start + slotMin * MINUTE_MS;
+  return blocks.some((b) => new Date(b.startsAt).getTime() < end && new Date(b.endsAt).getTime() > start);
+}
+
 /** The stored status, except a requested appointment that has started reads as expired. */
 function effectiveStatus(appointment, now = new Date()) {
   if (appointment.status === 'requested' && now.getTime() >= new Date(appointment.startsAt).getTime()) {
@@ -155,6 +167,7 @@ module.exports = {
   istDayKey,
   isOfferedSlot,
   slotsForDate,
+  overlapsBlock,
   effectiveStatus,
   normalizeWhatsappNumber,
   istTimeLabel,

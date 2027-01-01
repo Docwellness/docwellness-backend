@@ -6,7 +6,7 @@
  * name and nothing health-related.
  */
 
-const { Appointment, DietPlanRequest, User } = require('../../models');
+const { Appointment, AppointmentBlock, DietPlanRequest, User } = require('../../models');
 const ApiError = require('../../utils/api-error');
 const asyncHandler = require('../../utils/async-handler');
 const rules = require('../../utils/appointmentRules');
@@ -132,4 +132,101 @@ exports.cancelAppointment = asyncHandler(async (req, res) => {
   }
 
   await respondWith(res, appointment._id, now);
+});
+
+// ---------------------------------------------------------------------------
+// Unavailability blocks: time the dietician marks as not bookable.
+// ---------------------------------------------------------------------------
+
+const HAS_TIMEZONE = /(Z|[+-]\d{2}:?\d{2})$/i;
+const MAX_BLOCKS = 200;
+const MAX_BLOCK_DAYS = 31;
+const MAX_AHEAD_DAYS = 180;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function toBlockView(block, affectedAppointments) {
+  return {
+    id: block._id,
+    startsAt: block.startsAt,
+    endsAt: block.endsAt,
+    note: block.note || '',
+    ...(affectedAppointments === undefined ? {} : { affectedAppointments }),
+  };
+}
+
+const parseInstant = (raw) => {
+  if (typeof raw !== 'string' || !HAS_TIMEZONE.test(raw)) return null;
+  const d = new Date(raw);
+  return Number.isNaN(d.getTime()) ? null : d;
+};
+
+/**
+ * @desc    The dietician's blocks that have not ended yet, soonest first.
+ * @route   GET /api/dietician/appointments/blocks
+ * @access  Private (Dietician)
+ */
+exports.listBlocks = asyncHandler(async (req, res) => {
+  const now = rules.now();
+  const blocks = await AppointmentBlock.find({ dieticianId: req.user._id, endsAt: { $gt: now } })
+    .sort({ startsAt: 1 })
+    .limit(MAX_BLOCKS)
+    .lean();
+  res.status(200).json({ success: true, data: blocks.map((b) => toBlockView(b)) });
+});
+
+/**
+ * @desc    Mark a stretch of time unavailable. Slots that overlap it stop being
+ *          offered and cannot be requested. Appointments already inside it are
+ *          NOT cancelled; the reply says how many there are.
+ * @route   POST /api/dietician/appointments/blocks
+ * @access  Private (Dietician)
+ * @body    { startsAt, endsAt: ISO strings with a timezone, note?: string }
+ */
+exports.createBlock = asyncHandler(async (req, res) => {
+  const startsAt = parseInstant(req.body?.startsAt);
+  const endsAt = parseInstant(req.body?.endsAt);
+  if (!startsAt || !endsAt) {
+    throw ApiError.badRequest('startsAt and endsAt must be ISO date-times with a timezone');
+  }
+  if (endsAt.getTime() <= startsAt.getTime()) {
+    throw ApiError.badRequest('The end must be after the start');
+  }
+  const now = rules.now();
+  if (endsAt.getTime() <= now.getTime()) {
+    throw ApiError.badRequest('That time has already passed');
+  }
+  if (endsAt.getTime() - startsAt.getTime() > MAX_BLOCK_DAYS * DAY_MS || startsAt.getTime() > now.getTime() + MAX_AHEAD_DAYS * DAY_MS) {
+    throw ApiError.badRequest(`A block can be at most ${MAX_BLOCK_DAYS} days long and start within ${MAX_AHEAD_DAYS} days`);
+  }
+  const note = typeof req.body?.note === 'string' ? req.body.note.trim() : '';
+  if (note.length > 200) throw ApiError.badRequest('The note can be at most 200 characters');
+
+  const active = await AppointmentBlock.countDocuments({ dieticianId: req.user._id, endsAt: { $gt: now } });
+  if (active >= MAX_BLOCKS) {
+    throw ApiError.conflict('Too many blocks. Remove some first.', 'TOO_MANY_BLOCKS');
+  }
+
+  const block = await AppointmentBlock.create({ dieticianId: req.user._id, startsAt, endsAt, note });
+
+  // Appointments whose slot overlaps the new block are left as they are.
+  const { slotMin } = rules.getRules();
+  const affected = await Appointment.countDocuments({
+    dieticianId: req.user._id,
+    status: { $in: ACTIVE },
+    startsAt: { $gt: new Date(startsAt.getTime() - slotMin * 60 * 1000), $lt: endsAt },
+  });
+
+  res.status(201).json({ success: true, data: toBlockView(block.toObject(), affected) });
+});
+
+/**
+ * @desc    Remove one of the dietician's own blocks. Idempotent: removing one
+ *          that is already gone succeeds.
+ * @route   DELETE /api/dietician/appointments/blocks/:id
+ * @access  Private (Dietician)
+ */
+exports.deleteBlock = asyncHandler(async (req, res) => {
+  if (!/^[a-f\d]{24}$/i.test(String(req.params.id))) throw ApiError.notFound('Block not found');
+  await AppointmentBlock.deleteOne({ _id: req.params.id, dieticianId: req.user._id });
+  res.status(200).json({ success: true, data: { id: req.params.id } });
 });

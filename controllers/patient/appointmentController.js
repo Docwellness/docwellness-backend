@@ -6,7 +6,7 @@
  * or any FirstConsultation / DietPlanRequest document.
  */
 
-const { Appointment, DietPlanRequest, User } = require('../../models');
+const { Appointment, AppointmentBlock, DietPlanRequest, User } = require('../../models');
 const ApiError = require('../../utils/api-error');
 const asyncHandler = require('../../utils/async-handler');
 const rules = require('../../utils/appointmentRules');
@@ -73,6 +73,17 @@ async function loadDieticiansById(appointments) {
   const ids = [...new Set(appointments.map((a) => String(a.dieticianId)))];
   const users = ids.length ? await User.find({ _id: { $in: ids } }).select('profile.fullName profile.whatsappNumber').lean() : [];
   return new Map(users.map((u) => [String(u._id), u]));
+}
+
+/** The dietician's unavailability blocks that touch the span of `slots`. */
+async function loadBlocks(dieticianId, slots) {
+  if (!slots.length) return [];
+  const { slotMin } = rules.getRules();
+  const from = slots[0].startsAt;
+  const to = new Date(slots[slots.length - 1].startsAt.getTime() + slotMin * 60 * 1000);
+  return AppointmentBlock.find({ dieticianId, startsAt: { $lt: to }, endsAt: { $gt: from } })
+    .select('startsAt endsAt')
+    .lean();
 }
 
 /** An upcoming (not yet started) requested or confirmed appointment of the patient. */
@@ -152,6 +163,7 @@ exports.getSlots = asyncHandler(async (req, res) => {
         .lean()
     : [];
   const heldTimes = new Set(held.map((a) => a.startsAt.getTime()));
+  const blocks = await loadBlocks(dietician._id, slots);
 
   res.status(200).json({
     success: true,
@@ -160,7 +172,10 @@ exports.getSlots = asyncHandler(async (req, res) => {
       dietician: { id: dietician._id, name: dietician.profile?.fullName || null },
       slots: slots.map(({ startsAt, bookable }) => {
         const taken = heldTimes.has(startsAt.getTime());
-        return { startsAt, taken, available: bookable && !taken };
+        // A time the dietician marked unavailable looks like any other closed
+        // slot: greyed out, no reason given.
+        const blocked = rules.overlapsBlock(startsAt, blocks);
+        return { startsAt, taken, blocked, available: bookable && !taken && !blocked };
       }),
     },
   });
@@ -185,6 +200,11 @@ exports.requestAppointment = asyncHandler(async (req, res) => {
 
   const now = rules.now();
   if (!rules.isOfferedSlot(startsAt, now)) {
+    throw ApiError.badRequest('That time is not available', 'SLOT_NOT_OFFERED');
+  }
+  // A time the dietician marked unavailable answers like any slot not offered.
+  const blocks = await loadBlocks(dietician._id, [{ startsAt }]);
+  if (rules.overlapsBlock(startsAt, blocks)) {
     throw ApiError.badRequest('That time is not available', 'SLOT_NOT_OFFERED');
   }
   if (await findUpcomingActive(patientId, now)) {

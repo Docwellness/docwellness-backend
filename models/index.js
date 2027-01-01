@@ -42,6 +42,7 @@ const ConsultationSession = require('./ConsultationSession');
 const ConsultationConsent = require('./ConsultationConsent');
 const ConsultationRecord = require('./ConsultationRecord');
 const Appointment = require('./Appointment');
+const AppointmentBlock = require('./AppointmentBlock');
 
 module.exports = {
   User,
@@ -88,4 +89,5 @@ module.exports = {
   ConsultationConsent,
   ConsultationRecord,
   Appointment,
+  AppointmentBlock,
 };
