@@ -1,12 +1,16 @@
+// These tests use the original clinic: India time, open 10:00-18:00.
+process.env.APPOINTMENT_TIMEZONE = 'Asia/Kolkata';
+process.env.APPOINTMENT_CLOSE_MIN = '1080';
+
 const {
   isOfferedSlot,
   slotsForDate,
-  istDayKey,
+  clinicDayKey,
   effectiveStatus,
   normalizeWhatsappNumber,
   buildWhatsappUrl,
   resolveWhatsappNumber,
-  istTimeLabel,
+  clinicTimeLabel,
 } = require('../utils/appointmentRules');
 const config = require('../config/environment');
 
@@ -72,11 +76,11 @@ describe('slotsForDate', () => {
   });
 });
 
-describe('istDayKey', () => {
+describe('clinicDayKey', () => {
   test('23:59:59 IST is still the same Kolkata day and 00:00 IST is the next', () => {
-    expect(istDayKey(new Date('2026-06-01T18:29:59Z'))).toBe('2026-06-01');
-    expect(istDayKey(new Date('2026-06-01T18:30:00Z'))).toBe('2026-06-02');
-    expect(istDayKey(new Date('2026-05-31T18:30:00Z'))).toBe('2026-06-01');
+    expect(clinicDayKey(new Date('2026-06-01T18:29:59Z'))).toBe('2026-06-01');
+    expect(clinicDayKey(new Date('2026-06-01T18:30:00Z'))).toBe('2026-06-02');
+    expect(clinicDayKey(new Date('2026-05-31T18:30:00Z'))).toBe('2026-06-01');
   });
 });
 
@@ -143,10 +147,10 @@ describe('buildWhatsappUrl and resolveWhatsappNumber', () => {
   });
 });
 
-describe('istTimeLabel', () => {
+describe('clinicTimeLabel', () => {
   test('formats the Kolkata clock time', () => {
-    expect(istTimeLabel(new Date('2026-06-02T04:30:00Z'))).toBe('10:00 AM');
-    expect(istTimeLabel(new Date('2026-06-02T12:00:00Z'))).toBe('5:30 PM');
-    expect(istTimeLabel(new Date('2026-06-01T18:30:00Z'))).toBe('12:00 AM');
+    expect(clinicTimeLabel(new Date('2026-06-02T04:30:00Z'))).toBe('10:00 AM');
+    expect(clinicTimeLabel(new Date('2026-06-02T12:00:00Z'))).toBe('5:30 PM');
+    expect(clinicTimeLabel(new Date('2026-06-01T18:30:00Z'))).toBe('12:00 AM');
   });
 });

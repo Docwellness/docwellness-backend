@@ -1,3 +1,7 @@
+// These tests use the original clinic: India time, open 10:00-18:00.
+process.env.APPOINTMENT_TIMEZONE = 'Asia/Kolkata';
+process.env.APPOINTMENT_CLOSE_MIN = '1080';
+
 // Must be set before config/environment.js is first required (via testDb).
 process.env.CRON_SECRET = 'test-cron-secret';
 

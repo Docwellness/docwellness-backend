@@ -1134,6 +1134,7 @@ router.post(
 const appointmentController = require('../controllers/dietician/appointmentController');
 
 router.get('/appointments', dieticianOnlyMiddleware, appointmentController.listAppointments);
+router.get('/appointments/clinic', dieticianOnlyMiddleware, appointmentController.getClinic);
 router.get('/appointments/blocks', dieticianOnlyMiddleware, appointmentController.listBlocks);
 router.post('/appointments/blocks', dieticianOnlyMiddleware, appointmentController.createBlock);
 router.patch('/appointments/blocks/:id', dieticianOnlyMiddleware, appointmentController.updateBlock);

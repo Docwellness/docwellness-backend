@@ -1,3 +1,7 @@
+// These tests use the original clinic: India time, open 10:00-18:00.
+process.env.APPOINTMENT_TIMEZONE = 'Asia/Kolkata';
+process.env.APPOINTMENT_CLOSE_MIN = '1080';
+
 const { connectTestDb, disconnectTestDb, clearTestDb } = require('./helpers/testDb');
 
 jest.mock('../utils/supabaseAuth');
@@ -71,6 +75,27 @@ describe('rules.overlapsBlock', () => {
 
   test('no blocks never overlap', () => {
     expect(rules.overlapsBlock(new Date(TEN), [], 30)).toBe(false);
+  });
+});
+
+describe('the clinic endpoint', () => {
+  test('tells the app the zone and hours to lay out the grid', async () => {
+    await setup();
+    const res = await dieticianApi('get', '/appointments/clinic');
+    expect(res.status).toBe(200);
+    // These tests run the India clinic (see the top of the file).
+    expect(res.body.data).toEqual({
+      timezone: 'Asia/Kolkata',
+      openMin: 600,
+      closeMin: 1080,
+      slotMin: 30,
+      days: [1, 2, 3, 4, 5, 6],
+    });
+  });
+
+  test('is closed to patients', async () => {
+    await setup();
+    expect((await dieticianApi('get', '/appointments/clinic', undefined, 'patient-token')).status).toBe(403);
   });
 });
 

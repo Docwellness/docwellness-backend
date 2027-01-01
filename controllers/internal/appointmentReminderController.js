@@ -2,11 +2,10 @@ const { Appointment, DietPlanRequest } = require('../../models');
 const rules = require('../../utils/appointmentRules');
 const { notifyAppointment } = require('../../utils/appointmentNotify');
 
-const DAY_MS = 24 * 60 * 60 * 1000;
 const SWEEP_LIMIT = 1000;
 
 /**
- * Morning reminder: every confirmed appointment whose Asia/Kolkata day is
+ * Morning reminder: every confirmed appointment whose clinic-zone day is
  * today, once. Each appointment is claimed with a conditional update on
  * reminderSentAt before anyone is notified, so a second run (or two runs at
  * once) sends nothing more. Requested, cancelled and other-day appointments
@@ -14,11 +13,12 @@ const SWEEP_LIMIT = 1000;
  * patient's assigned one. `now` is injectable for tests.
  */
 async function runAppointmentReminderSweep({ now = new Date() } = {}) {
-  const dayStart = rules.istMidnight(rules.istDayKey(now));
+  // Today on the clinic's calendar (23 or 25 hours long when the clocks change).
+  const { start: dayStart, end: dayEnd } = rules.clinicDayBounds(now);
   const candidates = await Appointment.find({
     status: 'confirmed',
     reminderSentAt: null,
-    startsAt: { $gte: dayStart, $lt: new Date(dayStart.getTime() + DAY_MS) },
+    startsAt: { $gte: dayStart, $lt: dayEnd },
   })
     .select('_id patientId dieticianId')
     .limit(SWEEP_LIMIT)

@@ -41,12 +41,12 @@ function requireAssignedDietician(dietician) {
 function connectFor(appointment, dietician, now, assignedDieticianId) {
   if (String(appointment.dieticianId) !== String(assignedDieticianId)) return null;
   if (rules.effectiveStatus(appointment, now) !== 'confirmed') return null;
-  if (rules.istDayKey(now) !== rules.istDayKey(appointment.startsAt)) return null;
+  if (rules.clinicDayKey(now) !== rules.clinicDayKey(appointment.startsAt)) return null;
 
   const number = rules.resolveWhatsappNumber(dietician?.profile?.whatsappNumber);
   const url = rules.buildWhatsappUrl(
     number,
-    `Hello, this is about my appointment at ${rules.istTimeLabel(appointment.startsAt)} IST`
+    `Hello, this is about my appointment at ${rules.clinicTimeLabel(appointment.startsAt)} ${rules.clinicZoneLabel(appointment.startsAt)}`
   );
   if (!url) {
     // Never log the number itself.
@@ -100,7 +100,7 @@ exports.listAppointments = asyncHandler(async (req, res) => {
   const now = rules.now();
   const patientId = req.user._id;
   // The whole Kolkata day of an appointment stays "current" (the connect link).
-  const dayStart = rules.istMidnight(rules.istDayKey(now));
+  const dayStart = rules.clinicDayBounds(now).start;
 
   const candidates = await Appointment.find({
     patientId,
@@ -145,7 +145,7 @@ exports.listAppointments = asyncHandler(async (req, res) => {
  */
 exports.getSlots = asyncHandler(async (req, res) => {
   const { date } = req.query;
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date)) || !rules.istMidnight(date)) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date)) || !rules.clinicMidnight(date)) {
     throw ApiError.badRequest('date must be a valid YYYY-MM-DD date');
   }
   const dietician = await loadAssignedDietician(req.user._id);

@@ -58,7 +58,7 @@ async function respondWith(res, id, now) {
  */
 exports.listAppointments = asyncHandler(async (req, res) => {
   const now = rules.now();
-  const todayStart = rules.istMidnight(rules.istDayKey(now));
+  const todayStart = rules.clinicDayBounds(now).start;
   const assignedPatientIds = await DietPlanRequest.distinct('patient', { dieticianId: req.user._id });
   const appointments = await Appointment.find({
     dieticianId: req.user._id,
@@ -172,6 +172,16 @@ exports.listBlocks = asyncHandler(async (req, res) => {
     .limit(MAX_BLOCKS)
     .lean();
   res.status(200).json({ success: true, data: blocks.map((b) => toBlockView(b)) });
+});
+
+/**
+ * @desc    The clinic's zone and hours, so the app can lay out the Block time grid
+ * @route   GET /api/dietician/appointments/clinic
+ * @access  Private (Dietician)
+ */
+exports.getClinic = asyncHandler(async (req, res) => {
+  const { timezone, openMin, closeMin, slotMin, days } = rules.getRules();
+  res.status(200).json({ success: true, data: { timezone, openMin, closeMin, slotMin, days } });
 });
 
 /** The validated `{ startsAt, endsAt, note, now }` of a block request body. */
